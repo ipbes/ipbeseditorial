@@ -7,11 +7,15 @@ on a copy of the standard IPBES slides.
 
 Usage:
     python3 md_to_ipbes_pptx.py slides.md out.pptx [--template other-standard-deck.pptx]
+    python3 md_to_ipbes_pptx.py slides.md --check      (style check only, no deck)
 
 By default the standard deck in ../assets/ is used.
 
 Image paths in the outline are relative to the outline file. The script makes no
-language edits: correct the text first (SKILL.md, request D). It prints a
+language edits: correct the text first (SKILL.md, request D). Before building it
+runs a mechanical style check (double spaces, "e.g.,", "etc.", -ise spellings,
+"~", ">", "%", straight quotes, "plenary", US spellings...) and prints each point
+as "STYLE line N"; it does not change the outline. It also prints a
 warning for any slide whose text may not fit; split that slide and run again.
 Needs python-pptx.
 """
@@ -57,6 +61,71 @@ def runs(text):
 
 def plain(text):
     return ''.join(t for t, _ in runs(text))
+
+
+# ---------------------------------------------------------------------------
+# Mechanical style check (reports only; the outline is never changed)
+# ---------------------------------------------------------------------------
+# Words in -ise that are not -ize verbs
+ISE_OK = {'advise', 'arise', 'chastise', 'comprise', 'compromise', 'concise', 'demise', 'despise', 'devise',
+          'disguise', 'enterprise', 'excise', 'exercise', 'expertise', 'franchise', 'improvise', 'merchandise',
+          'noise', 'otherwise', 'paradise', 'praise', 'precise', 'premise', 'promise', 'raise', 'revise', 'rise',
+          'supervise', 'surmise', 'surprise', 'televise', 'treatise', 'wise', 'likewise', 'clockwise', 'cruise',
+          'reprise', 'poise', 'anise', 'valise', 'apprise', 'incise', 'circumcise', 'sunrise', 'upraise', 'guise'}
+ISE_WORD = re.compile(r"\b([A-Za-z]{2,}?)is(e|es|ed|ing|ation|ations|er|ers)\b")
+STYLE_CHECKS = [
+    (re.compile(r'\S {2,}\S'), 'double space', 'one space'),
+    (re.compile(r'[A-Za-z0-9]\('), 'no space before "("', 'add a space'),
+    (re.compile(r'\s+[;:?!](?!\S)'), 'space before ; : ? !', 'remove the space'),
+    (re.compile(r'\b(e\.g\.|i\.e\.)(?!,)'), '"e.g." / "i.e." without a comma', '"e.g.," / "i.e.,"'),
+    (re.compile(r'\b(eg|ie)\b'), '"eg" / "ie"', '"e.g.," / "i.e.,"'),
+    (re.compile(r'\betc\b(?!\.)'), '"etc" without a full stop', '"etc."'),
+    (re.compile(r'\betc\.(?=\s+[a-z])'), '"etc." mid-sentence without a comma', '"etc.,"'),
+    (re.compile(r'~\s*\d'), '"~" before a number', '"about"'),
+    (re.compile(r'(?<![<>=-])[<>]\s*\d'), '"<" or ">" before a number', '"less than" / "more than"'),
+    (re.compile(r'\d\s*%'), '"%"', '"per cent"'),
+    (re.compile(r'\s&\s'), '"&"', '"and"'),
+    (re.compile(r'\band/or\b'), '"and/or"', '"and" or "or"'),
+    (re.compile(r'\s[—-]\s|—'), 'em dash or spaced hyphen', 'spaced en dash " – "'),
+    (re.compile(r'["\']'), 'straight quote or apostrophe', 'curly “ ” ‘ ’'),
+    (re.compile(r'\bplenary\b'), '"plenary"', '"Plenary"'),
+    (re.compile(r'\bUN languages\b'), '"UN languages"', '"official languages of the United Nations"'),
+    (re.compile(r'\b(Chair(?:man|woman|person|lady)s?|chair(?:man|woman|person|lady)s?)\b'), 'gendered title', '"Chair"'),
+    (re.compile(r'\b(Dr\.|H\.E\.|U\.N\.|U\.S\.|USA|UK)(?!\w)'), 'title or abbreviation', 'see house style'),
+    (re.compile(r'\b(programs?|centers?|colors?|behaviors?|analyze[sd]?|aging|toward)\b'), 'US spelling',
+     'British spelling (programme, centre, colour, behaviour, analyse, ageing, towards)'),
+]
+
+
+def check_outline(path):
+    """Return a list of (line number, found text, problem, suggestion) for the outline."""
+    found = []
+    for n, raw in enumerate(open(path, encoding='utf-8').read().splitlines(), 1):
+        s = raw.strip()
+        if not s or s.startswith('<!--') or re.match(r'^!\[|^\[(template|section)', s) or re.match(r'^\|[\s:|-]+\|$', s):
+            continue
+        # leave out URLs, link targets and e-mail addresses
+        text = re.sub(r'\]\([^)]+\)', ']', raw)
+        text = re.sub(r'https?://\S+|www\.\S+|\S+@\S+', 'URL', text)
+        text = re.sub(r'\[\^\d+\]:?', '', text)
+        if s.startswith('|'):
+            text = ' \t '.join(c.strip() for c in text.strip().strip('|').split('|'))   # spaces round bars are fine
+        else:
+            text = text.strip()
+            if re.match(r'^-\s', text):
+                text = text[2:]
+        if raw != raw.rstrip():
+            found.append((n, raw[len(raw.rstrip()) - 10:].strip() or ' ', 'space at the end of the line', 'remove it'))
+        for rx, problem, fix in STYLE_CHECKS:
+            if problem == '"%"' and (s.startswith('|') or s.startswith('[stat]')):
+                continue                                    # "%" is fine in tables and key figures
+            for m in rx.finditer(text):
+                found.append((n, m.group(0).strip() or m.group(0), problem, fix))
+        for m in ISE_WORD.finditer(text):
+            word = m.group(0)
+            if word.lower() not in ISE_OK and m.group(1).lower() + 'ise' not in ISE_OK and len(m.group(1)) >= 3:
+                found.append((n, word, '-ise spelling', '-ize (check: some words keep -ise)'))
+    return found
 
 
 def parse(path):
@@ -226,6 +295,23 @@ def fit_size(items, width, height, sizes=(14, 13, 12, 11, 10)):
     return sizes[-1], False
 
 
+def picture_row(deck, slide, pictures, x, y, w, h, centre=True):
+    """One to three pictures side by side in the box (x, y, w, h), all the same
+    height, aspect ratios kept, as large as the box allows. Returns the pictures."""
+    pics = [deck.picture(slide, path, y=y, h=h, name='Picture' if len(pictures) == 1 else f'Picture {k + 1}', alt=alt)
+            for k, (alt, path) in enumerate(pictures)]
+    ratios = [p.width / p.height for p in pics]
+    gap = GAP if len(pics) > 1 else 0
+    ph = min(h, (w - gap * (len(pics) - 1)) / sum(ratios))
+    row_w = ph * sum(ratios) + gap * (len(pics) - 1)
+    left = x + ((w - row_w) / 2 if centre else w - row_w)
+    for p, r in zip(pics, ratios):
+        p.height, p.width = int(Inches(ph)), int(Inches(ph * r))
+        p.top, p.left = int(Inches(y)), int(Inches(left))
+        left += ph * r + gap
+    return pics
+
+
 def build_slide(deck, sd, number, warnings):
     title = sd['title']
     long_title = len(title) > 70
@@ -258,16 +344,29 @@ def build_slide(deck, sd, number, warnings):
 
     avail = bottom - y
     text = sd['text']
-    side = sd['stat'] or sd['chart'] or (sd['pictures'] and (text or sd['numbered']))
+    if len(sd['pictures']) > 3:
+        warnings.append(f'slide {number} ("{title}"): only the first three pictures are used; split the slide')
+        sd = dict(sd, pictures=sd['pictures'][:3])
+    others = sd['numbered'] or sd['tables'] or sd['cards'] or sd['chart'] or sd['stat']
+    # A picture with only a short paragraph (no bullets): the text above, the picture large under it.
+    captioned = (sd['pictures'] and text and not others and all(not b for _, _, b in text)
+                 and sum(len(plain(t)) for t, _, _ in text) <= 300)
+    side = sd['stat'] or sd['chart'] or (sd['pictures'] and (text or sd['numbered']) and not captioned)
+
+    if captioned:
+        size, ok = fit_size(text, W, 0.9, (14, 13, 12))
+        cap_h = text_height(text, W, size, 4)
+        tb = deck.textbox(slide, X0, y, W, cap_h, 'Text')
+        add_paragraphs(tb.text_frame, [(None, {'bullet': False, 'size': size, 'space_after': 4,
+                                               'runs': runs(t)}) for t, _, _ in text])
+        picture_row(deck, slide, sd['pictures'], X0, y + cap_h + 0.1, W, avail - cap_h - 0.1)
+        if not ok:
+            warnings.append(f'slide {number} ("{title}"): the text above the picture may not fit; shorten it')
+        y = bottom
 
     # Picture alone: centred, as large as the area allows.
-    if sd['pictures'] and not (text or sd['numbered'] or sd['tables'] or sd['cards'] or sd['chart']):
-        alt, path = sd['pictures'][0]
-        pic = deck.picture(slide, path, y=y, h=avail, name='Picture', alt=alt)
-        if pic.width > Inches(W):
-            ratio = Inches(W) / pic.width
-            pic.width, pic.height = Inches(W), int(pic.height * ratio)
-            pic.left = int((deck.prs.slide_width - pic.width) / 2)
+    elif sd['pictures'] and not (text or others):
+        picture_row(deck, slide, sd['pictures'], X0, y, W, avail)
         y = bottom
 
     elif side:
@@ -307,12 +406,10 @@ def build_slide(deck, sd, number, warnings):
                              'space_after': 0, 'align': PP_ALIGN.CENTER}),
                     (None, {'bullet': False, 'size': 12, 'space_after': 0, 'align': PP_ALIGN.CENTER, 'runs': runs(label)})])
             elif sd['pictures']:
-                alt, path = sd['pictures'][0]
-                pic = deck.picture(slide, path, y=y, h=avail, name='Picture', alt=alt)
-                if pic.width > Inches(right_w):
-                    ratio = Inches(right_w) / pic.width
-                    pic.width, pic.height = Inches(right_w), int(pic.height * ratio)
-                pic.left = int(Inches(right_x))
+                picture_row(deck, slide, sd['pictures'], right_x, y, right_w, avail, centre=False)
+                if len(sd['pictures']) > 1:
+                    warnings.append(f'slide {number} ("{title}"): {len(sd["pictures"])} pictures beside bullet points '
+                                    'are small; use a short paragraph instead of bullets to put them under the text')
         y = bottom if (sd['chart'] or sd['pictures']) else y + max(used_h, 2.6) + GAP
 
     else:
@@ -419,10 +516,24 @@ def plain_r(run_list):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('outline')
-    ap.add_argument('output')
+    ap.add_argument('output', nargs='?')
     ap.add_argument('--template', default=DEFAULT_TEMPLATE,
                     help='the standard IPBES slides (default: assets/Standard Slides_IPBES Intro.pptx)')
+    ap.add_argument('--check', action='store_true',
+                    help='only check the outline for mechanical style problems; do not build the deck')
     args = ap.parse_args()
+
+    problems = check_outline(args.outline)
+    for n, text, problem, fix in problems:
+        print(f'STYLE line {n}: {problem}: "{text}" -> {fix}')
+    if problems:
+        print(f'{len(problems)} style point(s) in the outline: correct them and list them in the change table.')
+    elif args.check:
+        print('No mechanical style problems found.')
+    if args.check:
+        return
+    if not args.output:
+        ap.error('give the output .pptx file, or use --check')
 
     if not os.path.exists(args.template):
         sys.exit(f'standard deck not found: {args.template}')
@@ -431,7 +542,7 @@ def main():
     order, used, warnings = [], set(), []
     if cover['title']:
         c = deck.template_slide(TEMPLATE_SLIDES['cover'])
-        deck.set_cover_title(c, plain(cover['title']), plain(' '.join(cover['subtitle'])) or None)
+        deck.set_cover_title(c, plain(cover['title']), '\n'.join(plain(s) for s in cover['subtitle']) or None)
         order.append(c)
         used.add('cover')
     dividers = list(SECTION_DIVIDERS)

@@ -151,7 +151,8 @@ class Deck:
         return self._template[number - 1]
 
     def set_cover_title(self, cover, title, subtitle=None):
-        """Replace the cover title (26pt bold white) and optional subtitle (16pt light)."""
+        """Replace the cover title (26pt bold white) and optional subtitle (16pt light).
+        Each line of the subtitle ("\n") goes on a line of its own."""
         p = cover.shapes.title.text_frame.paragraphs[0]
         first_rpr = copy.deepcopy(p._p.find(qn('a:r')).find(qn('a:rPr')))
         for el in list(p._p):
@@ -173,7 +174,11 @@ class Deck:
 
         parts = [make('a:r', 26, title)]
         if subtitle:
-            parts += [make('a:br', 26), make('a:br', 16), make('a:r', 16, subtitle, light=True)]
+            parts += [make('a:br', 26), make('a:br', 16)]
+            for k, line in enumerate(subtitle.split('\n')):
+                if k:
+                    parts.append(make('a:br', 16))
+                parts.append(make('a:r', 16, line, light=True))
         for el in parts:
             if end is not None:
                 end.addprevious(el)

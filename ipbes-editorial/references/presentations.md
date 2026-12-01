@@ -43,7 +43,7 @@ The outline is plain text with a few markers, close to Markdown. Write one block
 
 | Write | Gives |
 |---|---|
-| `# Title` and the lines under it | The cover: title, then the subtitle |
+| `# Title` and the lines under it | The cover: title, then the subtitle, one line on the slide for each line under the title (event, speaker, place and date) |
 | `## 1. Slide title` | A new slide. Number titles in the text if the slides are numbered |
 | `- Point` (and `  - sub-point`, two spaces in) | Bullets with teal squares; sub-points with dots |
 | A line with no marker | A paragraph without a bullet |
@@ -54,7 +54,7 @@ The outline is plain text with a few markers, close to Markdown. Write one block
 | `[^1]` in the text and `[^1]: Note` on its own line | Superscript markers and 9 pt footnotes under the content |
 | `[chart] Chart title` then `- Label: 120` lines; ` / ` breaks a label; `*` after the number highlights the bar | A column chart, with any points of the slide in a card beside it |
 | `[stat] 8% \| label` | A key figure in a card beside the points |
-| `![Alt text](image.png)` | The picture: alone on the slide, or beside the points. The alt text is required |
+| `![Alt text](image.png)` | The picture: alone on the slide; large, with the text above it (left-aligned), when the slide has only a short paragraph (no bullets, up to 300 characters); or beside the points when they are bullets. Two or three `![…](…)` lines on one slide put the pictures side by side at the same height. The alt text is required |
 | `? Question` | A question box under the title. With nothing else on the slide, a "For discussion" slide |
 | `[chips: Label] A \| B \| C` | A row of teal labels, with an optional label on the left |
 | `Notes: text` | Speaker notes |
@@ -185,6 +185,8 @@ The converter applies these patterns from the outline markers. To build a slide 
 ## 6. Language on slides
 
 The language rules are those of any IPBES text (step 2 of section 1). The converter makes no language edits: correct the outline before converting it, and list each correction in the change table.
+
+It does run a mechanical check first and prints each point as `STYLE line N: problem: "text" -> fix` (double spaces, spaces at line ends, no space before "(", space before ; : ? !, "e.g." and "i.e." without a comma, "etc", "~", "<" and ">" before numbers, "%" outside tables and key figures, "&", "and/or", em dashes and spaced hyphens, straight quotes, "plenary", "UN languages", gendered titles, "Dr.", "H.E.", "U.N.", "UK", "USA", US spellings and -ise spellings). `--check` runs the check without building the deck. Correct every point in the outline, or leave it with a reason; the check cannot see grammar, wording or house terms, so the language edit is still needed.
 
 ## 7. Converting the outline
 
