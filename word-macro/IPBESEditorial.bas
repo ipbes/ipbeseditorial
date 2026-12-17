@@ -238,6 +238,34 @@ Private Sub BuildRules()
             "Date range: 'from 3 to 5 " & s & "' (month once).", "\1 \2 to \3 " & s, True
         AddRule "Numbers", "<([Bb]etween) ([0-9]{1,2}) " & s & " and ([0-9]{1,2}) " & s & ">", True, True, False, _
             "Date range: 'between 3 and 5 " & s & "' (month once).", "\1 \2 and \3 " & s, True
+        ' month before the day (US order): ranges first, then single dates
+        For Each dash In Array("-", EnDash())
+            AddRule "Numbers", "<([Ff]rom) " & s & " ([0-9]{1,2})" & dash & "([0-9]{1,2})>", True, True, False, _
+                "Date range in text: 'from 3 to 8 " & s & "' (day before month).", "\1 \2 to \3 " & s, True
+            AddRule "Numbers", "<([Bb]etween) " & s & " ([0-9]{1,2})" & dash & "([0-9]{1,2})>", True, True, False, _
+                "Date range in text: 'between 3 and 8 " & s & "' (day before month).", "\1 \2 and \3 " & s, True
+            AddRule "Numbers", "<on " & s & " ([0-9]{1,2})" & dash & "([0-9]{1,2})>", True, True, False, _
+                "Date range in text: 'from 3 to 8 " & s & "' (day before month).", "from \1 to \2 " & s, True
+        Next dash
+        AddRule "Numbers", "<" & s & " ([0-9]{1,2})-([0-9]{1,2})>", True, True, False, _
+            "Date range in text: 'from 3 to 8 " & s & "' (day before month).", "from \1 to \2 " & s, True
+        AddRule "Numbers", "<" & s & " ([0-9]{1,2})" & EnDash() & "([0-9]{1,2})>", True, True, False, _
+            "Day before month: '3" & EnDash() & "8 " & s & "' (in text: 'from 3 to 8 " & s & "').", "\1" & EnDash() & "\2 " & s, True
+        AddRule "Numbers", "<([Ff]rom) " & s & " ([0-9]{1,2}) to " & s & " ([0-9]{1,2})>", True, True, False, _
+            "Date range: 'from 3 to 5 " & s & "' (day before month, month once).", "\1 \2 to \3 " & s, True
+        AddRule "Numbers", "<([Bb]etween) " & s & " ([0-9]{1,2}) and " & s & " ([0-9]{1,2})>", True, True, False, _
+            "Date range: 'between 3 and 5 " & s & "' (day before month, month once).", "\1 \2 and \3 " & s, True
+        ' "([!0-9]) " keeps day-first dates followed by a figure ("on 8 December 12 experts") as they are
+        AddRule "Numbers", "([!0-9]) " & s & " ([0-9]{1,2}) to ([0-9]{1,2})>", True, True, False, _
+            "Date range: 'from 3 to 5 " & s & "' (day before month).", "\1 \2 to \3 " & s, True
+        AddRule "Numbers", "([!0-9]) " & s & " ([0-9]{1,2}) and ([0-9]{1,2})>", True, True, False, _
+            "Dates: '3 and 5 " & s & "' (day before month).", "\1 \2 and \3 " & s, True
+        AddRule "Numbers", "<" & s & " ([0-9]{1,2}) ([0-9]{4})>", True, True, False, _
+            "Date format: '12 " & s & " 2026' (day month year).", "\1 " & s & " \2", True
+        AddRule "Numbers", "([!0-9]) " & s & " ([0-9]{1,2})>", True, True, False, _
+            "Day before month: '3 " & s & "'.", "\1 \2 " & s, True
+        AddRule "Numbers", "<" & s & ", ([0-9]{4})>", True, True, False, _
+            "No comma between month and year: '3 " & s & " 2026'.", s & " \1", True
     Next s
     AddRule "Numbers", "<[JFMASOND][a-z]@ [0-9]{1,2}, [0-9]{4}", True, True, False, _
         "Date format: '12 February 2026' (day month year, no comma)."
