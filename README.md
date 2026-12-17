@@ -85,13 +85,16 @@ Deletes only the comments the macros added. Other people's comments are kept.
 3. Press **Alt+F11**. Under the template's project, right-click **Modules → IPBESEditorial**, choose **Remove IPBESEditorial…**, and answer **No** to exporting it.
 4. Choose **File → Import File…**, select the new `word-macro/IPBESEditorial.bas`, then choose **Debug → Compile**.
 5. Save, close Word, and start it again.
-6. In a WSL terminal in the repository folder, run:
+
+That is all a new version of the macros needs: importing a `.bas` keeps the IPBES tab and the styles.
+
+**Only when the styles or the ribbon change** (a new `ipbes-document-template.docx` or `ipbes-ribbon.xml`), when setting up the add-in for the first time, or if the IPBES tab or styles are missing, also run this in a WSL terminal in the repository folder, with Word closed and after importing the `.bas`:
 
    ```
    python3 tools/prepare_addin.py "$(wslpath "$(cmd.exe /c 'echo %APPDATA%' | tr -d '\r')")/Microsoft/Word/STARTUP/IPBES Editorial.dotm"
    ```
 
-   The script copies the IPBES styles and numbering from `ipbes-editorial/assets/ipbes-document-template.docx` into the add-in and adds the ribbon tab from `word-macro/ipbes-ribbon.xml`. It keeps a backup (`IPBES Editorial.dotm.bak`). Run it again after any change to either file. Importing a new `.bas` into the `.dotm` doesn't remove the tab or the styles.
+   The script does not touch the macros. It copies the IPBES styles and numbering from `ipbes-editorial/assets/ipbes-document-template.docx` into the add-in and adds the ribbon tab from `word-macro/ipbes-ribbon.xml`. It keeps a backup (`IPBES Editorial.dotm.bak`). Run it again after any change to either file. Importing a new `.bas` into the `.dotm` doesn't remove the tab or the styles.
 
 
 ### Maintaining the rules
