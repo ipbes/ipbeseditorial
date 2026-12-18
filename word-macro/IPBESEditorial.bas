@@ -10,8 +10,8 @@ Attribute VB_Name = "IPBESEditorial"
 '   IPBES_SafeFixes          Applies every rule that has a standard correction,
 '                            with Track Changes switched on, so every change can
 '                            be reviewed, accepted or rejected.
-'   IPBES_CheckVoice         Marks prescriptive wording ("must", "should"...)
-'                            for review. Separate because reports legitimately
+'   IPBES_CheckVoice         Highlights prescriptive wording ("must", "should"...)
+'                            in purple for review. Separate because reports legitimately
 '                            report speakers' views.
 '   IPBES_FixFormatting      Applies the IPBES layout: IPBES Word styles (copied
 '                            from the add-in), A4 page set-up, headings
@@ -24,7 +24,8 @@ Attribute VB_Name = "IPBESEditorial"
 '                            formatting. Paste the table into a new Word
 '                            document, keep it open, then run this macro from
 '                            the document to correct.
-'   IPBES_RemoveIPBESComments  Deletes only the comments added by these macros.
+'   IPBES_RemoveIPBESComments  Deletes only the comments added by these macros and,
+'                            after asking, the purple highlighting of CheckVoice.
 '
 ' With tools/add_ribbon.py the add-in also gets an "IPBES" tab on the ribbon
 ' that runs these macros (entry points IPBESRibbon_* below).
@@ -42,6 +43,8 @@ Option Explicit
 
 Private Const TAG As String = "[IPBES] "
 Private Const MAX_COMMENTS_PER_RULE As Long = 25
+' Highlight colour of Check voice: wdViolet is the purple in Word's highlight palette
+Private Const VOICE_COLOUR As Long = wdViolet
 
 Private Type IpbesRule
     Category As String
@@ -59,6 +62,11 @@ Private RuleCount As Long
 
 ' Report lines collected during a check
 Private ReportLines As Collection
+
+' Lower-case text of the main text and the footnotes, so that a rule whose words do not
+' occur is skipped without a Word search (see MayMatch); and the hidden work document.
+Private ctMain As String, ctNotes As String, ctValid As Boolean
+Private ScratchDoc As Document
 
 ' Revision view saved by HideDeletions
 Private svShowRev As Boolean, svRevView As Long, svMarkup As Long, svFilterView As Long
@@ -522,12 +530,17 @@ Public Sub IPBES_CheckDocument()
 End Sub
 
 Public Sub IPBES_CheckVoice()
-    Dim words As Variant, w As Variant, r As IpbesRule, n As Long, total As Long, sample As String
+    Dim words As Variant, w As Variant, r As IpbesRule, n As Long, total As Long, kept As Long
+    Dim doc As Document, oldTrack As Boolean
+    Set doc = ActiveDocument
     Set ReportLines = New Collection
     words = Array("must", "should", "need to", "needs to", "it is essential", "it is crucial", "it is vital", _
                   "it is imperative", "urgently", "groundbreaking", "unprecedented", "call on", "calls on")
+    ' highlighting is a mark for review, not an edit: keep it out of the tracked changes
+    oldTrack = doc.TrackRevisions
+    If Not SetTracking(doc, False) Then Exit Sub
     Application.ScreenUpdating = False
-    HideDeletions ActiveDocument
+    HideDeletions doc
     For Each w In words
         Application.StatusBar = "IPBES voice check: '" & w & "'..."
         DoEvents
@@ -536,24 +549,27 @@ Public Sub IPBES_CheckVoice()
         r.UseWildcards = False
         r.MatchCase = False
         r.WholeWord = True
-        r.Message = "Voice: IPBES is policy-relevant, not policy-prescriptive. In IPBES-authored narrative prefer " & _
-                    "'could', 'options include', 'the assessment found that'. Keep if reporting a speaker or in the operative text of a decision."
-        sample = ""
-        n = MarkRule(ActiveDocument, r, sample)
+        kept = 0
+        n = HighlightRule(doc, r, kept)
         If n > 0 Then
             total = total + n
-            ReportLines.Add "Voice" & vbTab & n & vbTab & "" & vbTab & "'" & w & "'" & vbTab & ""
+            ReportLines.Add "Voice" & vbTab & n & vbTab & "" & vbTab & "'" & w & "'" & vbTab & _
+                IIf(kept > 0, kept & " not marked purple (already highlighted in another colour, or locked)", "")
         End If
     Next w
     Application.StatusBar = False
-    RestoreRevisionView ActiveDocument
+    RestoreRevisionView doc
+    SetTracking doc, oldTrack
     Application.ScreenUpdating = True
-    WriteReport ActiveDocument, total, "Voice check"
+    WriteReport doc, total, "Voice check", "Category|Count|Safe fix|Wording|Note", _
+        "They are highlighted in purple in the document. Remove the highlighting with IPBES_RemoveIPBESComments." & vbCr & _
+        "IPBES is policy-relevant, not policy-prescriptive. In IPBES-authored narrative prefer 'could', 'options include', " & _
+        "'the assessment found that'. Keep the wording if it reports a speaker or is in the operative text of a decision."
 End Sub
 
 Public Sub IPBES_SafeFixes()
-    Dim doc As Document, oldTrack As Boolean, i As Long, n As Long, total As Long, k As Long
-    Dim msg As String, c As Long
+    Dim doc As Document, oldTrack As Boolean, i As Long, n As Long, total As Long
+    Dim msg As String, spaces As IpbesRule
     Set doc = ActiveDocument
     If MsgBox("IPBES safe fixes" & vbCr & vbCr & _
               "Track Changes will be switched on, so every change can be reviewed." & vbCr & _
@@ -567,10 +583,12 @@ Public Sub IPBES_SafeFixes()
 
     oldTrack = doc.TrackRevisions
     If Not SetTracking(doc, True) Then Exit Sub
+    On Error GoTo Failed
     Application.ScreenUpdating = False
     HideDeletions doc
     BuildRules
     Set ReportLines = New Collection
+    ctValid = False
 
     For i = 1 To RuleCount
         If i Mod 10 = 1 Then
@@ -579,12 +597,10 @@ Public Sub IPBES_SafeFixes()
         End If
         If Rules(i).AutoFix Then
             If Rules(i).FindText = "  " Then
-                n = 0
-                For k = 1 To 10            ' runs of 3+ spaces need several passes
-                    c = ReplaceRule(doc, Rules(i))
-                    If c = 0 Then Exit For
-                    n = n + c
-                Next k
+                spaces = Rules(i)          ' whole runs of spaces in one pass
+                spaces.FindText = "[ ]{2,}"
+                spaces.UseWildcards = True
+                n = ReplaceRule(doc, spaces)
             Else
                 n = ReplaceRule(doc, Rules(i))
             End If
@@ -614,16 +630,25 @@ Public Sub IPBES_SafeFixes()
         ReportLines.Add "Punctuation" & vbTab & n & vbTab & "fixed" & vbTab & "capital letter in list items after a colon" & vbTab & ""
     End If
 
+    msg = total & " change(s) made with Track Changes." & vbCr & _
+          "Review them (Review > Next) and reject any that alter the substance or a direct quotation."
+Finish:
+    On Error GoTo 0
+    CloseScratch
+    Application.StatusBar = False
     RestoreRevisionView doc
     SetTracking doc, oldTrack
     Application.ScreenUpdating = True
-    msg = total & " change(s) made with Track Changes." & vbCr & _
-          "Review them (Review > Next) and reject any that alter the substance or a direct quotation."
     MsgBox msg, vbInformation, "IPBES"
+    Exit Sub
+Failed:
+    msg = "Safe fixes stopped early: " & Err.Description & " (error " & Err.Number & ")." & vbCr & vbCr & _
+          "The changes made so far are tracked. Review them, or undo them with Ctrl+Z."
+    Resume Finish
 End Sub
 
 Public Sub IPBES_RemoveIPBESComments()
-    Dim i As Long, n As Long, doc As Document
+    Dim i As Long, n As Long, nMarks As Long, doc As Document, oldTrack As Boolean, msg As String
     Set doc = ActiveDocument
     For i = doc.Comments.Count To 1 Step -1
         If Left(doc.Comments(i).Range.Text, Len(TAG)) = TAG Then
@@ -631,7 +656,21 @@ Public Sub IPBES_RemoveIPBESComments()
             n = n + 1
         End If
     Next i
-    MsgBox n & " IPBES comment(s) removed.", vbInformation, "IPBES"
+    msg = n & " IPBES comment(s) removed."
+
+    ' Word does not record who highlighted a word, so ask before clearing the purple
+    nMarks = VoiceHighlights(doc, False)
+    If nMarks > 0 Then
+        If MsgBox(msg & vbCr & vbCr & nMarks & " passage(s) are highlighted in purple, the colour used by Check voice." & vbCr & _
+                  "Remove the purple highlighting? This includes any purple highlighting added by hand. Other colours are kept.", _
+                  vbYesNo + vbQuestion, "IPBES") = vbNo Then Exit Sub
+        oldTrack = doc.TrackRevisions
+        If Not SetTracking(doc, False) Then Exit Sub
+        VoiceHighlights doc, True
+        SetTracking doc, oldTrack
+        msg = "Purple highlighting removed from " & nMarks & " passage(s)."
+    End If
+    MsgBox msg, vbInformation, "IPBES"
 End Sub
 
 Public Sub IPBES_ApplyChangeList()
@@ -1264,7 +1303,9 @@ Private Function CollapseSpaces(ByVal doc As Document) As Long
     r.Replacement = " "
     r.AutoFix = True
     HideDeletions doc
+    ctValid = False
     CollapseSpaces = ReplaceRule(doc, r)
+    CloseScratch
     RestoreRevisionView doc
 End Function
 
@@ -2109,6 +2150,11 @@ Private Function MarkRule(ByVal doc As Document, r As IpbesRule, ByRef sample As
                 guard = guard + 1
                 If guard > 5000 Then Exit Do
                 If InDeletion(rng) Then GoTo NextMatch
+                If InWebAddress(rng) Then GoTo NextMatch
+                ' "Secretariat" at the start of a sentence, heading or table cell is correct
+                If r.AutoFix And r.MatchCase And Not r.UseWildcards Then
+                    If KeepCapital(doc, story.StoryType, rng.Start, rng.Text, r.Replacement) = rng.Text Then GoTo NextMatch
+                End If
                 n = n + 1
                 If Len(sample) = 0 Then sample = rng.Text
                 If story.StoryType = wdMainTextStory And n <= MAX_COMMENTS_PER_RULE Then
@@ -2120,6 +2166,79 @@ NextMatch:
         End If
     Next story
     MarkRule = n
+End Function
+
+' Highlights every match in the main text and footnotes in VOICE_COLOUR. Text already
+' highlighted in another colour keeps it; those matches are counted in "kept".
+' Returns the number of matches.
+Private Function HighlightRule(ByVal doc As Document, r As IpbesRule, ByRef kept As Long) As Long
+    Dim story As Range, rng As Range, n As Long, guard As Long
+    For Each story In doc.StoryRanges
+        If story.StoryType = wdMainTextStory Or story.StoryType = wdFootnotesStory Then
+            Set rng = story.Duplicate
+            PrepareFind rng, r
+            guard = 0
+            Do While rng.Find.Execute
+                guard = guard + 1
+                If guard > 5000 Then Exit Do
+                If Not InDeletion(rng) And Not InWebAddress(rng) Then
+                    n = n + 1
+                    If rng.HighlightColorIndex = wdNoHighlight Then
+                        On Error Resume Next            ' e.g. a locked content control
+                        rng.HighlightColorIndex = VOICE_COLOUR
+                        On Error GoTo 0
+                    End If
+                    If rng.HighlightColorIndex <> VOICE_COLOUR Then kept = kept + 1
+                End If
+                rng.Collapse wdCollapseEnd
+            Loop
+        End If
+    Next story
+    HighlightRule = n
+End Function
+
+' Counts the passages highlighted in VOICE_COLOUR (main text and footnotes) and, if
+' clearThem is True, removes that highlighting. Other colours are left alone.
+Private Function VoiceHighlights(ByVal doc As Document, ByVal clearThem As Boolean) As Long
+    Dim story As Range, rng As Range, ch As Range, n As Long, guard As Long, pos As Long, found As Boolean
+    For Each story In doc.StoryRanges
+        If story.StoryType = wdMainTextStory Or story.StoryType = wdFootnotesStory Then
+            pos = story.Start
+            guard = 0
+            Do While pos < story.End
+                guard = guard + 1
+                If guard > 20000 Then Exit Do
+                Set rng = story.Duplicate
+                rng.Start = pos
+                With rng.Find
+                    .ClearFormatting
+                    .Text = ""
+                    .MatchWildcards = False
+                    .Highlight = True
+                    .Format = True
+                    .Forward = True
+                    .Wrap = wdFindStop
+                End With
+                If Not rng.Find.Execute Then Exit Do
+                If rng.HighlightColorIndex = VOICE_COLOUR Then
+                    n = n + 1
+                    If clearThem Then rng.HighlightColorIndex = wdNoHighlight
+                ElseIf rng.HighlightColorIndex = wdUndefined Then
+                    ' purple next to another colour: go character by character
+                    found = False
+                    For Each ch In rng.Characters
+                        If ch.HighlightColorIndex = VOICE_COLOUR Then
+                            found = True
+                            If clearThem Then ch.HighlightColorIndex = wdNoHighlight
+                        End If
+                    Next ch
+                    If found Then n = n + 1
+                End If
+                If rng.End > pos Then pos = rng.End Else pos = pos + 1
+            Loop
+        End If
+    Next story
+    VoiceHighlights = n
 End Function
 
 ' True if the range touches text that is a tracked deletion. Word's Find still
@@ -2137,6 +2256,29 @@ Private Function InDeletion(ByVal rng As Range) As Boolean
     Next rv
 End Function
 
+' True if the range is in a hyperlink or a web or e-mail address. Safe fixes leaves these
+' alone: changing "ILK" in ".../Extension_Review_ILK_IPBES.pdf" would break the address.
+Private Function InLink(ByVal rng As Range) As Boolean
+    On Error Resume Next
+    InLink = (rng.Hyperlinks.Count > 0)
+    On Error GoTo 0
+    If Not InLink Then InLink = InWebAddress(rng)
+End Function
+
+' True if the range is part of a web or e-mail address, linked or typed.
+Private Function InWebAddress(ByVal rng As Range) As Boolean
+    Dim r As Range, t As String, gaps As String
+    gaps = " " & vbTab & vbCr & Chr(7) & Chr(11) & ChrW(160)
+    Set r = rng.Duplicate
+    t = r.Text
+    If Len(t) = 0 Then Exit Function
+    ' widen to the whole word, unless the match itself starts or ends with a space
+    If InStr(gaps, Left(t, 1)) = 0 Then r.MoveStartUntil gaps, -500
+    If InStr(gaps, Right(t, 1)) = 0 Then r.MoveEndUntil gaps, 500
+    t = LCase(r.Text)
+    InWebAddress = (InStr(t, "://") > 0 Or InStr(t, "www.") > 0 Or InStr(t, "@") > 0)
+End Function
+
 ' Replaces the matches one by one (main text and footnotes), skipping any match
 ' inside a tracked deletion. Returns the number of replacements.
 ' With MatchCase off, Word keeps the capitalization of the found text.
@@ -2147,34 +2289,51 @@ End Function
 ' the new characters are inserted, then the old ones deleted.
 Private Function ReplaceRule(ByVal doc As Document, r As IpbesRule) As Long
     Dim story As Range, rng As Range, m As Range, n As Long, guard As Long
-    Dim sType As Long, startPos As Long, endPos As Long, lenBefore As Long, resumeAt As Long
-    Dim scratch As Document, oldText As String, newText As String
+    Dim sType As Long, startPos As Long, endPos As Long, lenBefore As Long
+    Dim resumeAt As Long, lastSeen As Long
+    Dim oldText As String, newText As String
+    If Not ctValid Then CacheStoryText doc
     For Each story In doc.StoryRanges
         sType = story.StoryType
         If sType = wdMainTextStory Or sType = wdFootnotesStory Then
+          If MayMatch(r, sType) Then
             Set rng = doc.StoryRanges(sType).Duplicate
             PrepareFind rng, r
             guard = 0
+            resumeAt = 0
+            lastSeen = -1
             Do While rng.Find.Execute
                 guard = guard + 1
                 If guard > 5000 Then Exit Do
-                If InDeletion(rng) Then
-                    rng.Collapse wdCollapseEnd
+                If rng.Start < resumeAt Or InDeletion(rng) Or InLink(rng) Then
+                    ' already dealt with, deleted text or a link: move on. If Word returns the same
+                    ' place again (it can at the end of a table cell), step past it.
+                    If rng.End > resumeAt Then resumeAt = rng.End
+                    If rng.Start > lastSeen Then
+                        lastSeen = rng.Start
+                        rng.Collapse wdCollapseEnd
+                    Else
+                        resumeAt = resumeAt + 1
+                        Set rng = doc.StoryRanges(sType).Duplicate
+                        If resumeAt >= rng.End Then Exit Do
+                        rng.Start = resumeAt
+                        PrepareFind rng, r
+                    End If
                 Else
                     startPos = rng.Start
                     endPos = rng.End
                     lenBefore = doc.StoryRanges(sType).End
                     oldText = rng.Text
-                    If scratch Is Nothing Then
-                        Set scratch = NewScratch()
+                    If ScratchDoc Is Nothing Then
+                        Set ScratchDoc = NewScratch()
                         On Error Resume Next
                         doc.Activate                ' Word may make the new document active
                         On Error GoTo 0
                     End If
-                    If ScratchReplace(scratch, r, oldText, newText) And Len(oldText) = endPos - startPos Then
+                    If ScratchReplace(ScratchDoc, r, oldText, newText) And Len(oldText) = endPos - startPos Then
+                        If newText <> oldText Then newText = KeepCapital(doc, sType, startPos, oldText, newText)
                         If newText <> oldText Then
-                            EditDifference doc, startPos, oldText, newText
-                            n = n + 1
+                            If EditDifference(doc, sType, startPos, oldText, newText) Then n = n + 1
                         End If
                     Else
                         ' fallback: Word's own replace
@@ -2186,16 +2345,138 @@ Private Function ReplaceRule(ByVal doc As Document, r As IpbesRule) As Long
                     ' carry on after the replacement (and after the tracked deletion)
                     resumeAt = endPos + (doc.StoryRanges(sType).End - lenBefore)
                     If resumeAt <= startPos Then resumeAt = startPos + 1
+                    lastSeen = startPos - 1
                     Set rng = doc.StoryRanges(sType).Duplicate
                     If resumeAt >= rng.End Then Exit Do
                     rng.Start = resumeAt
                     PrepareFind rng, r
                 End If
             Loop
+          End If
         End If
     Next story
-    If Not scratch Is Nothing Then scratch.Close SaveChanges:=wdDoNotSaveChanges
+    If n > 0 Then ctValid = False                   ' later rules must see the new text
     ReplaceRule = n
+End Function
+
+' A replacement that would put a small letter where a sentence, heading, list item or
+' table cell starts with a capital keeps the capital: "Secretariat" stays as it is there,
+' and "Task Force" becomes "Task force".
+Private Function KeepCapital(ByVal doc As Document, ByVal sType As Long, ByVal pos As Long, _
+                             ByVal oldText As String, ByVal newText As String) As String
+    KeepCapital = newText
+    If Not (Left(oldText, 1) Like "[A-Z]" And Left(newText, 1) Like "[a-z]") Then Exit Function
+    If AtSentenceStart(doc, sType, pos) Then KeepCapital = UCase(Left(newText, 1)) & Mid(newText, 2)
+End Function
+
+' True at the start of a paragraph, table cell or line, after a label ("3.", "3.1", "(a)",
+' a dash or bullet) or after a full stop, question mark or exclamation mark.
+Private Function AtSentenceStart(ByVal doc As Document, ByVal sType As Long, ByVal pos As Long) As Boolean
+    Dim t As String, w As String, k As Long, a As Variant
+    k = StoryPart(doc, sType, pos, pos).Paragraphs(1).Range.Start
+    If k < pos Then t = StoryPart(doc, sType, k, pos).Text
+    k = InStrRev(t, Chr(11))                        ' manual line break, as in "Table 1 / Title"
+    If k > 0 Then t = Mid(t, k + 1)
+    t = Replace(Replace(t, vbTab, " "), ChrW(160), " ")
+    t = Trim(Replace(t, Chr(2), ""))                ' Chr(2): footnote mark
+    ' opening or closing quotation marks before the word
+    Do While Len(t) > 0
+        If InStr(Chr(34) & "'" & ChrW(8216) & ChrW(8217) & ChrW(8220) & ChrW(8221), Right(t, 1)) = 0 Then Exit Do
+        t = RTrim(Left(t, Len(t) - 1))
+    Loop
+    If Len(t) = 0 Then AtSentenceStart = True: Exit Function
+    w = Mid(t, InStrRev(t, " ") + 1)                ' the word before
+    If w = t Then                                   ' the only thing before: is it a label?
+        If Not t Like "*[!0-9.]*" Then AtSentenceStart = True: Exit Function
+        If t Like "(*)" And Len(t) <= 6 Then AtSentenceStart = True: Exit Function
+        If t = "-" Or t = ChrW(8211) Or t = ChrW(8226) Then AtSentenceStart = True: Exit Function
+    End If
+    If InStr(".?!", Right(t, 1)) = 0 Then Exit Function
+    For Each a In Array("e.g.", "i.e.", "mr.", "ms.", "mrs.", "dr.", "no.", "nos.", "para.", "paras.", "vs.", "u.n.", "u.s.")
+        If LCase(w) = a Or LCase(w) = "(" & a Then Exit Function
+    Next a
+    AtSentenceStart = True
+End Function
+
+' Keeps the text of the main text and footnotes for MayMatch.
+Private Sub CacheStoryText(ByVal doc As Document)
+    Dim story As Range
+    ctMain = ""
+    ctNotes = ""
+    For Each story In doc.StoryRanges
+        If story.StoryType = wdMainTextStory Then ctMain = PlainForms(story.Text)
+        If story.StoryType = wdFootnotesStory Then ctNotes = PlainForms(story.Text)
+    Next story
+    ctValid = True
+End Sub
+
+' Lower case, with the characters that Word's Find treats alike reduced to one form.
+Private Function PlainForms(ByVal s As String) As String
+    s = Replace(s, ChrW(8216), "'")
+    s = Replace(s, ChrW(8217), "'")
+    s = Replace(s, ChrW(8220), Chr(34))
+    s = Replace(s, ChrW(8221), Chr(34))
+    s = Replace(s, ChrW(160), " ")
+    s = Replace(s, Chr(30), "-")
+    s = Replace(s, ChrW(8209), "-")
+    s = Replace(s, Chr(31), "")
+    PlainForms = LCase(s)
+End Function
+
+' False if the fixed words of a rule do not occur in the text at all, so that the Word
+' search can be skipped. Safe fixes has about 800 rules and few of them match in any one
+' document; searching a long report for each of them made Word stop responding.
+Private Function MayMatch(r As IpbesRule, ByVal sType As Long) As Boolean
+    Dim lit As String
+    If r.UseWildcards Then lit = LiteralPart(r.FindText) Else lit = r.FindText
+    lit = PlainForms(lit)
+    If Len(lit) = 0 Then
+        MayMatch = True
+    ElseIf sType = wdMainTextStory Then
+        MayMatch = (InStr(ctMain, lit) > 0)
+    Else
+        MayMatch = (InStr(ctNotes, lit) > 0)
+    End If
+End Function
+
+' The longest run of ordinary characters in a wildcard pattern: every match contains it.
+' "<([Ff]rom) March ([0-9]{1,2})>" -> " March "
+Private Function LiteralPart(ByVal pat As String) As String
+    Dim i As Long, k As Long, ch As String, run As String, best As String
+    i = 1
+    Do While i <= Len(pat)
+        ch = Mid(pat, i, 1)
+        Select Case ch
+            Case "[", "{"
+                k = InStr(i + 1, pat, IIf(ch = "[", "]", "}"))
+                If k = 0 Then Exit Do
+                i = k
+                run = ""
+            Case "\"
+                i = i + 1
+                run = run & Mid(pat, i, 1)
+            Case "(", ")", "<", ">", "@", "?", "*"
+                run = ""
+            Case Else
+                run = run & ch
+        End Select
+        If Len(run) > Len(best) Then best = run
+        i = i + 1
+    Loop
+    LiteralPart = best
+End Function
+
+Private Sub CloseScratch()
+    On Error Resume Next
+    If Not ScratchDoc Is Nothing Then ScratchDoc.Close SaveChanges:=wdDoNotSaveChanges
+    Set ScratchDoc = Nothing
+End Sub
+
+' Characters startPos to endPos of the main text or the footnotes. (doc.Range always means
+' the main text, so it must not be used with positions found in a footnote.)
+Private Function StoryPart(ByVal doc As Document, ByVal sType As Long, ByVal startPos As Long, ByVal endPos As Long) As Range
+    Set StoryPart = doc.StoryRanges(sType).Duplicate
+    StoryPart.SetRange startPos, endPos
 End Function
 
 Private Function NewScratch() As Document
@@ -2225,9 +2506,13 @@ End Function
 
 ' Changes oldText (starting at startPos) into newText by touching only the middle
 ' part that differs: inserts the new characters, then deletes the old ones.
-Private Sub EditDifference(ByVal doc As Document, ByVal startPos As Long, ByVal oldText As String, ByVal newText As String)
+' Returns False, without changing anything, if oldText is not at that position.
+Private Function EditDifference(ByVal doc As Document, ByVal sType As Long, ByVal startPos As Long, _
+                                ByVal oldText As String, ByVal newText As String) As Boolean
     Dim pre As Long, suf As Long, lo As Long, ln As Long, newMid As String, oldMidLen As Long
+    Dim smartCut As Boolean
     lo = Len(oldText): ln = Len(newText)
+    If StoryPart(doc, sType, startPos, startPos + lo).Text <> oldText Then Exit Function
     Do While pre < lo And pre < ln
         If Mid(oldText, pre + 1, 1) <> Mid(newText, pre + 1, 1) Then Exit Do
         pre = pre + 1
@@ -2238,11 +2523,16 @@ Private Sub EditDifference(ByVal doc As Document, ByVal startPos As Long, ByVal 
     Loop
     newMid = Mid(newText, pre + 1, ln - pre - suf)
     oldMidLen = lo - pre - suf
-    If Len(newMid) > 0 Then doc.Range(startPos + pre, startPos + pre).InsertAfter newMid
+    If Len(newMid) > 0 Then StoryPart(doc, sType, startPos + pre, startPos + pre).InsertAfter newMid
     If oldMidLen > 0 Then
-        doc.Range(startPos + pre + Len(newMid), startPos + pre + Len(newMid) + oldMidLen).Delete
+        ' "smart cut and paste" would also delete a space next to the deleted text
+        smartCut = Options.SmartCutPaste
+        Options.SmartCutPaste = False
+        StoryPart(doc, sType, startPos + pre + Len(newMid), startPos + pre + Len(newMid) + oldMidLen).Delete
+        Options.SmartCutPaste = smartCut
     End If
-End Sub
+    EditDifference = True
+End Function
 
 ' When a paragraph ends with a colon, the items that follow start with a capital
 ' (IPBES practice in all 12 Plenary reports: agenda items, lists, (a), (b)...).
@@ -2349,10 +2639,16 @@ End Function
 ' Converts straight quotes and apostrophes to curly ones, one by one, choosing
 ' the opening or closing form from the preceding character.
 Private Function FixStraightQuotes(ByVal doc As Document) As Long
-    Dim story As Range, rng As Range, n As Long, prevChar As String, q As Variant, guard As Long
+    Dim story As Range, rng As Range, n As Long, q As Variant, guard As Long
+    Dim sType As Long, found As Collection, lastPos As Long, i As Long, opening As Boolean, curly As String
+    ' First list the quotes, then change them from the last to the first. Changing them
+    ' while searching never ended: with Track Changes on, the straight quote stays in the
+    ' document as deleted text, and Word's Find returned it again and again.
     For Each q In Array(Chr(34), Chr(39))
         For Each story In doc.StoryRanges
-            If story.StoryType = wdMainTextStory Or story.StoryType = wdFootnotesStory Then
+            sType = story.StoryType
+            If sType = wdMainTextStory Or sType = wdFootnotesStory Then
+                Set found = New Collection
                 Set rng = story.Duplicate
                 With rng.Find
                     .ClearFormatting
@@ -2362,26 +2658,44 @@ Private Function FixStraightQuotes(ByVal doc As Document) As Long
                     .Wrap = wdFindStop
                 End With
                 guard = 0
+                lastPos = -1
                 Do While rng.Find.Execute
                     guard = guard + 1
-                    If guard > 5000 Then Exit Do
-                    If rng.Start = story.Start Then
-                        prevChar = " "
-                    Else
-                        prevChar = doc.Range(rng.Start - 1, rng.Start).Text
+                    If guard > 20000 Then Exit Do
+                    If rng.Start <= lastPos Then Exit Do        ' no progress
+                    lastPos = rng.Start
+                    If rng.Text = CStr(q) Then
+                        If Not InDeletion(rng) And Not InLink(rng) Then found.Add rng.Start
                     End If
-                    If IsOpeningContext(prevChar) Then
-                        rng.Text = IIf(q = Chr(34), ChrW(8220), ChrW(8216))
-                    Else
-                        rng.Text = IIf(q = Chr(34), ChrW(8221), ChrW(8217))
-                    End If
-                    n = n + 1
                     rng.Collapse wdCollapseEnd
                 Loop
+                For i = found.Count To 1 Step -1
+                    opening = IsOpeningContext(CharBefore(doc, sType, found(i)))
+                    If q = Chr(34) Then
+                        curly = IIf(opening, ChrW(8220), ChrW(8221))
+                    Else
+                        curly = IIf(opening, ChrW(8216), ChrW(8217))
+                    End If
+                    If EditDifference(doc, sType, found(i), CStr(q), curly) Then n = n + 1
+                Next i
             End If
         Next story
     Next q
     FixStraightQuotes = n
+End Function
+
+' The character before a position, looking past tracked deletions; a space at the start.
+Private Function CharBefore(ByVal doc As Document, ByVal sType As Long, ByVal pos As Long) As String
+    Dim r As Range, k As Long
+    CharBefore = " "
+    For k = pos - 1 To 0 Step -1
+        If pos - k > 200 Then Exit Function
+        Set r = StoryPart(doc, sType, k, k + 1)
+        If Not InDeletion(r) Then
+            CharBefore = r.Text
+            Exit Function
+        End If
+    Next k
 End Function
 
 Private Function IsOpeningContext(ByVal c As String) As Boolean
@@ -2813,14 +3127,16 @@ Private Function Norm(ByVal s As String) As String
 End Function
 
 Private Sub WriteReport(ByVal src As Document, ByVal total As Long, ByVal title As String, _
-                        Optional ByVal headers As String = "Category|Count|Safe fix|Rule|Example")
+                        Optional ByVal headers As String = "Category|Count|Safe fix|Rule|Example", _
+                        Optional ByVal note As String = "")
     Dim rep As Document, rng As Range, i As Long, tbl As Table, parts() As String, ln As Variant, h() As String
+    If Len(note) = 0 Then note = "Comments starting " & TAG & "were added to the document " & _
+        "(at most " & MAX_COMMENTS_PER_RULE & " per rule). Remove them with IPBES_RemoveIPBESComments."
     Set rep = Documents.Add
     Set rng = rep.Content
     rng.Text = "IPBES " & title & ": " & src.Name & vbCr & _
         Format(Now, "d mmmm yyyy, h.nn") & vbCr & _
-        total & " item(s) found." & IIf(total > 0, " Comments starting " & TAG & "were added to the document " & _
-        "(at most " & MAX_COMMENTS_PER_RULE & " per rule). Remove them with IPBES_RemoveIPBESComments.", "") & vbCr & _
+        total & " item(s) found." & IIf(total > 0, " " & note, "") & vbCr & _
         "The whole document is open for editing, including decisions and annexes. Do not change the substance or the words of direct quotations." & vbCr
     rep.Paragraphs(1).Range.Font.Bold = True
     rep.Paragraphs(1).Range.Font.Size = 14

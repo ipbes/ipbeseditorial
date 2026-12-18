@@ -127,7 +127,7 @@ Follow `references/presentations.md`. In short:
 - [ ] "per cent", not "%", in running text. "$", not "US$" or "USD".
 - [ ] "(e.g., …)" and "(i.e., …)" have a comma, inside parentheses only (IPBES practice).
 - [ ] Assessment codes (BBA, NXS, TCA…) are replaced by the short name in lower case.
-- [ ] The following are lower case: "secretariat", "task force", "work programme", "summary for policymakers", "nature’s contributions to people". The following are capitalized: "Plenary", "Bureau", "Multidisciplinary Expert Panel".
+- [ ] The following are lower case, except at the start of a sentence, heading, list item or table cell: "secretariat", "task force", "work programme", "summary for policymakers", "nature’s contributions to people". The following are capitalized: "Plenary", "Bureau", "Multidisciplinary Expert Panel".
 - [ ] "Indigenous Peoples and local communities" and "Indigenous and local knowledge" are capitalized.
 - [ ] Country names follow `countries.csv`: Türkiye, Czechia, Côte d’Ivoire, Viet Nam, Netherlands (Kingdom of the).
 - [ ] Names: full name without a title at first mention, then "Ms./Mr. Surname". Never "Mrs.", "Dr." or "H.E.".

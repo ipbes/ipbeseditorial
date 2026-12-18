@@ -31,14 +31,14 @@ Editorial tools for English IPBES documents: the IPBES house style for MS Word m
 
 ## 1. Microsoft Word VBA macros (No AI)
 
-The macros check a document against the house style and mark possible issues as Word comments. They work in Word itself, without AI and without an internet connection.
+The macros check a document against the house style and mark possible issues as Word comments (**Check voice** uses purple highlighting). They work in Word itself, without AI and without an internet connection.
 
 **Typical order** (save a copy of the document first):
 
 1. **Fix formatting**: answer whether the document has numbered paragraphs, then review the tracked changes.
 2. **Check document**: read the report, then step through the comments with **Review → Next comment**.
 3. **Safe fixes**: accept or reject each tracked change.
-4. **Remove IPBES comments**: delete comments added by tool.
+4. **Remove IPBES marks**: delete the comments and purple highlighting added by the tool.
 
 ### IPBES_CheckDocument
 Adds a comment starting "[IPBES]" at each possible issue and opens a summary report. Checks the Platform's name, internal codes (BBA, NXS…), abbreviations, numbers and dates, punctuation, spelling, terms, country names, inclusive language, the masthead (logos, symbol, date, spacing) and heading numbering.
@@ -54,14 +54,16 @@ Applies **every rule in the guidance that has a standard correction**, with Trac
 - **Numbers and dates:** "15%" → "15 per cent"; "3rd March", "March 3", "March 3, 2026", "3-8 March", "(from) March 3-8", "from 3 March to 5 March", "March 3 to 5" → "3 March", "3 March", "3 March 2026", "from 3 to 8 March", "from 3 to 8 March", "from 3 to 5 March", "3 to 5 March"; "from 2024–2026" → "from 2024 to 2026"; "between 10-15" → "between 10 and 15"; en dashes in year, page and per cent ranges; "10.00 a.m.", "10:15 a.m.", "10am" → "10 a.m.", "10.15 a.m."; "12th session" → "twelfth session"; "21st century" → "twenty-first century"; "6(a)" → "6 (a)"; "this/next/last year" → the year, taken from today's date (check older documents).
 - **Punctuation:** em dashes and spaced hyphens → spaced en dashes, double spaces, no space before ; : ? !, straight → curly quotes; after a paragraph that ends with a colon, each list item (agenda items, (a), (b)…) starts with a capital letter.
 - **Spelling:** -ise → -ize, UN compounds (policymakers, decision makers, capacity-building, well-being, data set, website…), British spellings (programme, judgement, centre, colour, behaviour, analyse, ageing, towards, adviser…), "Internet".
-- **Terms:** lower case for summary for policymakers, work programme, task force, technical support unit, trust fund, secretariat, scoping report, conceptual framework, contributions to people; "Indigenous Peoples", "Indigenous and local knowledge", "Kunming-Montreal", "spatial planning and connectivity assessment".
+- **Terms:** lower case for summary for policymakers, work programme, task force, technical support unit, trust fund, secretariat, scoping report, conceptual framework, contributions to people; "Indigenous Peoples", "Indigenous and local knowledge", "Kunming-Montreal", "spatial planning and connectivity assessment". The first letter stays a capital at the start of a sentence, heading, list item or table cell ("3.1 Secretariat personnel").
 - **Countries:** Türkiye, Czechia, Viet Nam, Eswatini, Cabo Verde, Côte d’Ivoire, Republic of Korea, Democratic People’s Republic of Korea, Russian Federation, Syrian Arab Republic, Lao People’s Democratic Republic, Netherlands (Kingdom of the), North Macedonia, "UK"/"USA"/"U.S." → "United Kingdom"/"United States" (give the full name at first mention yourself).
 - **Inclusive language:** Chairman/Chairwoman/Chairperson/Chairlady → Chair, "he/she" → "he or she" (rewording is better), mankind, manpower, man-made, spokesman, fishermen, layman, policeman, and the disability terms ("the disabled", "suffers from", "wheelchair-bound", "the mentally ill", "the blind"…) → the UN terms.
+
+Hyperlinks and web or e-mail addresses are never changed.
 
 What it cannot fix by find-and-replace stays for **Check document**: prescriptive voice, "and/or", "the plenary", "Member States", "Co-chair", generic "he", first mentions of names and abbreviations, and anything that needs the sentence rewritten.
 
 ### IPBES_CheckVoice
-Marks prescriptive wording ("must", "should", "need to", "unprecedented"…) for review. IPBES is policy-relevant, not policy-prescriptive.
+Highlights prescriptive wording ("must", "should", "need to", "unprecedented"…) in purple, in the text and footnotes, and opens a report with the count for each word. IPBES is policy-relevant, not policy-prescriptive. The highlighting is not a tracked change. Words already highlighted in another colour keep that colour; the report counts them. Run it after **Fix formatting**, which can remove highlighting.
 
 ### IPBES_ApplyChangeList
 Applies a change table from Copilot or Claude (columns **Original** and **Revised**, optionally **Rule**) to the open document, as tracked changes, keeping all formatting. A change is made only if its original text is found exactly once. Text found more than once gets a comment instead, and the closing message lists the items not applied.
@@ -72,11 +74,11 @@ To apply a **change table** (see Copilot section below):
    3. Read the closing message and review the tracked changes.
 
 ### IPBES_RemoveIPBESComments
-Deletes only the comments the macros added. Other people's comments are kept.
+The **Remove IPBES marks** button. Deletes only the comments the macros added; other people's comments are kept. If the document has purple highlighting, it then asks whether to remove that too. Word does not record who highlighted a word, so this includes purple highlighting added by hand; other colours are kept. Run it before sending the document to UNDOCS.
 
 - **Every document is open for editing**, including decisions and annexes: the secretariat edits a document and sends it clean to UNDOCS for final editing and publishing. Nothing is edited after UNDOCS has processed it, so the tools treat every document as a draft for submission. What must not change is the substance (what was decided, figures, names, dates) and the words of direct quotations. Reject any change that alters them.
 - The comments are suggestions, not errors. For example, "should" in reported speech, or "Secretariat" in a budget table, is correct.
-- To keep the document readable, the macros mark at most 25 places per rule. The report shows the full count.
+- To keep the document readable, the macros add at most 25 comments per rule (purple highlighting has no limit). The report shows the full count.
 
 ### Updating the add-in after a new version of the macros
 

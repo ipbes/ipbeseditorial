@@ -104,7 +104,7 @@ UN rules:
 - **Governments.** "Government" is capitalized when it means a national Government, singular or plural: "Governments", "the Government of Japan". Lower case for local government and for "government department".
 - **Short titles** of specific bodies are capitalized: "the Assembly", "the Committee", "the Convention".
 - **Lower case:**
-  - "annex", "chapter", "section", "paragraph", "article", "appendix", "decision", "resolution", "agenda item 7", "report of the Executive Secretary", "the secretariat" (only the UN Secretariat is capitalized).
+  - "annex", "chapter", "section", "paragraph", "article", "appendix", "decision", "resolution", "agenda item 7", "report of the Executive Secretary", "the secretariat" (only the UN Secretariat is capitalized). Lower-case terms still take a capital at the start of a sentence, heading, list item or table cell: "3.1 Secretariat personnel".
 - **Officials and posts.**
   - Specific officials are capitalized: "the Executive Secretary", "the Chair", "the Co-Chairs", "Vice-Chair", "Rapporteur".
   - Generic references are lower case: "a chair".

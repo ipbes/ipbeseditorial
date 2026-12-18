@@ -16,7 +16,7 @@
           <button id="IPBESCheckVoice" label="Check voice" size="large"
                   imageMso="ReviewNewComment" onAction="IPBESRibbon_CheckVoice"
                   screentip="Check voice"
-                  supertip="Marks prescriptive wording (must, should, need to...) for review. IPBES is policy-relevant, not policy-prescriptive." />
+                  supertip="Highlights prescriptive wording (must, should, need to...) in purple for review. IPBES is policy-relevant, not policy-prescriptive." />
         </group>
         <group id="IPBESFixGroup" label="Fix (tracked)">
           <button id="IPBESFixFormatting" label="Fix formatting" size="large"
@@ -33,10 +33,10 @@
                   supertip="Applies a change table from Copilot or Claude (columns Original and Revised), open in another document, as tracked changes." />
         </group>
         <group id="IPBESCleanGroup" label="Clean up">
-          <button id="IPBESRemoveComments" label="Remove IPBES comments" size="large"
+          <button id="IPBESRemoveComments" label="Remove IPBES marks" size="large"
                   imageMso="ReviewDeleteComment" onAction="IPBESRibbon_RemoveComments"
-                  screentip="Remove IPBES comments"
-                  supertip="Deletes only the comments added by the IPBES macros. Other comments are kept." />
+                  screentip="Remove IPBES marks"
+                  supertip="Deletes only the comments added by the IPBES macros and, after asking, the purple highlighting of Check voice. Other comments and highlight colours are kept." />
         </group>
       </tab>
     </tabs>
